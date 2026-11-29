@@ -286,6 +286,10 @@ export function loadWeights(tf, model, flat, shapes) {
   if (s !== shapes.length || off !== flat.length) throw new Error(`weights file does not match the model (${s}/${shapes.length} tensors, ${off}/${flat.length} numbers)`);
 }
 
+// Windows are sent to the network in fixed groups of BATCH: WebGL cost is mostly per-call overhead, so one call of 4 costs about the
+// same as one call of 1, and a single fixed shape is compiled once (during warm-up) instead of stalling mid-run on a new shape.
+const BATCH = 4, MAX_IN_FLIGHT = 3;
+
 export class TalaClassifier {
   /** weightsUrl = swara_weights.bin, metaUrl = swara_meta.json (both written by notebook cell 7.8) */
   static async load(weightsUrl, metaUrl) {
@@ -303,9 +307,10 @@ export class TalaClassifier {
     this.buffer = new WindowBuffer(meta.mean, meta.std);
     this.history = [];              // [{t, probs, lost}] kept for the decoder; probs is null until the model has answered
     this.pending = Promise.resolve();
-    this.stats = { frames: 0, inferN: 0, inferMs: 0, inferMax: 0 };   // for the console debug line: how fast is this device?
+    this.queue = []; this.inFlight = 0; this.maxInFlight = MAX_IN_FLIGHT;   // tests set Infinity (they push frames faster than real time)
+    this.stats = { frames: 0, inferN: 0, inferMs: 0, inferMax: 0, dropped: 0 };   // for the console debug line: how fast is this device?
   }
-  reset() { this.resampler.reset(); this.buffer.reset(); this.history = []; this.pending = Promise.resolve(); }
+  reset() { this.resampler.reset(); this.buffer.reset(); this.history = []; this.queue = []; this.inFlight = 0; this.pending = Promise.resolve(); }
 
   /**
    * Run the network once on dummy input, for the batch sizes a live frame produces. The first call on a GPU backend
@@ -313,7 +318,7 @@ export class TalaClassifier {
    */
   async warmUp() {
     await tf.ready();
-    for (const n of [1, 2, 3, 4]) {
+    for (let n = 1; n <= BATCH; n++) {
       const x = tf.zeros([n, WIN, N_FEATURES]);
       const y = this.model.predict(x);
       await y.data();
@@ -331,13 +336,15 @@ export class TalaClassifier {
    * waiting for the GPU. Fills in `entries[i].probs` when the answer arrives (a few ms later).
    */
   _infer(entries, windows) {
+    if (this.inFlight >= this.maxInFlight) { this.stats.dropped += entries.length; return; }   // device can't keep up: skip, don't snowball
+    this.inFlight++;
     const t0 = performance.now(), k = this.meta.classes.length, size = WIN * N_FEATURES;
     const flat = new Float32Array(windows.length * size);
     windows.forEach((w, i) => flat.set(w, i * size));
     const out = tf.tidy(() => this.model.predict(tf.tensor(flat, [windows.length, WIN, N_FEATURES])));
     const job = out.data().then(arr => {
       entries.forEach((f, i) => { f.probs = Array.from(arr.subarray(i * k, (i + 1) * k)); });
-      out.dispose();
+      out.dispose(); this.inFlight--;
       const dt = performance.now() - t0, st = this.stats;
       st.inferN++; st.inferMs += dt; if (dt > st.inferMax) st.inferMax = dt;
     });
@@ -345,19 +352,25 @@ export class TalaClassifier {
   }
 
   /** Resolves when every window pushed so far has its probabilities. */
-  flush() { return this.pending; }
+  flush() {
+    if (this.queue.length) { const grp = this.queue.splice(0); this._infer(grp.map(g => g.f), grp.map(g => g.w)); }
+    return this.pending;
+  }
 
   /** Feed one raw MediaPipe frame (tMs from performance.now(), lm = 21 points or null). Returns the new prediction frames. */
   push(tMs, lm, keepSeconds = 12) {
-    const fresh = [], wins = [];
+    const fresh = [];
     this.stats.frames++;
     for (const g of this.resampler.push(tMs, lm)) {
       for (const w of this.buffer.push(g)) {
         const f = { t: w.t, probs: null, lost: w.lost };
-        this.history.push(f); fresh.push(f); wins.push(w.window);
+        this.history.push(f); fresh.push(f); this.queue.push({ f, w: w.window });
       }
     }
-    if (wins.length) this._infer(fresh, wins);
+    while (this.queue.length >= BATCH) {
+      const grp = this.queue.splice(0, BATCH);
+      this._infer(grp.map(g => g.f), grp.map(g => g.w));
+    }
     const cut = (fresh.length ? fresh[fresh.length - 1].t : 0) - keepSeconds;
     while (this.history.length && this.history[0].t < cut) this.history.shift();
     return fresh;

@@ -376,7 +376,7 @@ async function ensureLandmarker() {
   }
   if (!app.landmarker) {
     app.landmarker = await createHandLandmarker(cfg === 'clf'
-      ? { numHands: 1, minHandDetectionConfidence: 0.3, minHandPresenceConfidence: 0.3, minTrackingConfidence: 0.3 } : {});
+      ? { numHands: 2, minHandDetectionConfidence: 0.3, minHandPresenceConfidence: 0.3, minTrackingConfidence: 0.3 } : {});
     app.landmarkerCfg = cfg;
   }
   if (app.useClf && !app.clf && !app.clfFailed) {
@@ -472,10 +472,24 @@ function detectHands(now) {
       app.lastResult = null;
     }
     const pick = app.tracker.pick(app.lastResult, app.mode);
-    // classifier mode: the recorder had no left/right filter. During a palm flip MediaPipe often relabels the hand,
-    // so if exactly one hand is visible, keep it whatever its label says (the tracker would drop it as 'Use your RIGHT hand').
-    if (clfActive() && !pick.lm && app.lastResult && app.lastResult.landmarks && app.lastResult.landmarks.length === 1) {
-      pick.lm = app.lastResult.landmarks[0]; pick.warning = ''; pick.score = app.lastResult.handedness?.[0]?.[0]?.score ?? 0;
+    // classifier mode: MediaPipe sometimes relabels a hand during a palm flip, so the label alone can't be trusted, but a stray left
+    // hand must not take over either. Acquire the hand by label (mirrored frame: right hand = "Left"), then stay on it by continuity
+    // (the hand whose wrist is nearest to where the tracked wrist just was).
+    if (clfActive()) {
+      const res = app.lastResult, lms = (res && res.landmarks) || [];
+      const lock = app.clfLock && now - app.clfLock.t < 500 ? app.clfLock : null;
+      let best = -1, bestD = Infinity;
+      if (lock) {
+        lms.forEach((lm, i) => { const d = Math.hypot(lm[0].x - lock.x, lm[0].y - lock.y); if (d < bestD) { bestD = d; best = i; } });
+        if (bestD > 0.35) best = -1;                       // too far from the tracked wrist: that's the other hand
+      } else {
+        let bs = -1;
+        lms.forEach((lm, i) => { const c = res.handedness?.[i]?.[0]; if (c && c.categoryName === 'Left' && c.score > bs) { bs = c.score; best = i; } });
+      }
+      if (best >= 0) {
+        pick.lm = lms[best]; pick.warning = ''; pick.score = res.handedness?.[best]?.[0]?.score ?? 0;
+        app.clfLock = { x: pick.lm[0].x, y: pick.lm[0].y, t: now };
+      } else { pick.lm = null; pick.warning = lms.length ? 'Use your RIGHT hand' : ''; }
     }
     app.rightLm = pick.lm;
     app.handWarning = pick.warning;
@@ -720,7 +734,7 @@ function scoreClfCycle(cycle, beatDur) {
   // debug line: paste this from the console if the boxes look wrong
   // device speed over this cycle: real camera frames/s, MediaPipe ms per frame, model ms per window, TF.js backend
   const st = app.clf.stats, pv = app.clfPrevStats || { frames: 0, inferN: 0, inferMs: 0 }, cycSec = 8 * beatDur;
-  const speed = `${((st.frames - pv.frames) / cycSec).toFixed(1)} cam fps, mediapipe ${((app.mpMs || 0) / Math.max(1, app.mpN || 1)).toFixed(0)} ms/frame, model ${((st.inferMs - pv.inferMs) / Math.max(1, st.inferN - pv.inferN)).toFixed(1)} ms/window (max ${st.inferMax.toFixed(0)}), tf ${window.tf ? tf.getBackend() : '?'}`;
+  const speed = `${((st.frames - pv.frames) / cycSec).toFixed(1)} cam fps, mediapipe ${((app.mpMs || 0) / Math.max(1, app.mpN || 1)).toFixed(0)} ms/frame, model ${((st.inferMs - pv.inferMs) / Math.max(1, st.inferN - pv.inferN)).toFixed(1)} ms/window (max ${st.inferMax.toFixed(0)}), dropped ${st.dropped}, tf ${window.tf ? tf.getBackend() : '?'}`;
   app.clfPrevStats = { frames: st.frames, inferN: st.inferN, inferMs: st.inferMs }; app.mpN = 0; app.mpMs = 0;
   const seen = {};
   for (const f of preds) { let b = 0; f.probs.forEach((v, k) => { if (v > f.probs[b]) b = k; }); const n = f.lost ? 'LOST' : (f.probs[b] < 0.4 ? 'unsure' : app.clf.meta.classes[b]); seen[n] = (seen[n] || 0) + 1; }
