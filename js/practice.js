@@ -464,7 +464,9 @@ function detectHands(now) {
     m.drawImage(v, 0, 0, w, h);
     m.restore();
     try {
+      const mp0 = performance.now();
       app.lastResult = app.landmarker.detectForVideo(app.mirror, now);
+      app.mpN = (app.mpN || 0) + 1; app.mpMs = (app.mpMs || 0) + (performance.now() - mp0);
     } catch (e) {
       console.warn('Hand detection error:', e);
       app.lastResult = null;
@@ -705,7 +707,7 @@ function scoreClfCycle(cycle, beatDur) {
   const t0 = app.startTime / 1000 + cycle * 8 * beatDur;   // cycle boundary = the click of its first beat (live runs: the last wave of a cycle lands up to ~0.9 beat late, so a half-beat-early window pushed it into the next cycle)
   const t1 = t0 + 8 * beatDur;
   const expected = CYCLE.map(c => c.check);
-  const preds = app.clf.history.filter(f => f.t >= t0 && f.t < t1);
+  const preds = app.clf.history.filter(f => f.probs && f.t >= t0 && f.t < t1);
   const handLost = !preds.length || preds.filter(f => f.lost).length / preds.length > 0.5;
   const events = handLost ? [] : app.clf.events(app.bpm).filter(e => e.t >= t0 && e.t < t1);
   const { slots } = alignCycle(events, expected);
@@ -716,11 +718,15 @@ function scoreClfCycle(cycle, beatDur) {
     if (sl.status !== 'missing' && Math.abs(sl.t - (t0 + ak * beatDur)) > MAX_OFF_BEATS * beatDur) Object.assign(sl, { status: 'missing', got: null, t: null, conf: 0 });
   });
   // debug line: paste this from the console if the boxes look wrong
+  // device speed over this cycle: real camera frames/s, MediaPipe ms per frame, model ms per window, TF.js backend
+  const st = app.clf.stats, pv = app.clfPrevStats || { frames: 0, inferN: 0, inferMs: 0 }, cycSec = 8 * beatDur;
+  const speed = `${((st.frames - pv.frames) / cycSec).toFixed(1)} cam fps, mediapipe ${((app.mpMs || 0) / Math.max(1, app.mpN || 1)).toFixed(0)} ms/frame, model ${((st.inferMs - pv.inferMs) / Math.max(1, st.inferN - pv.inferN)).toFixed(1)} ms/window (max ${st.inferMax.toFixed(0)}), tf ${window.tf ? tf.getBackend() : '?'}`;
+  app.clfPrevStats = { frames: st.frames, inferN: st.inferN, inferMs: st.inferMs }; app.mpN = 0; app.mpMs = 0;
   const seen = {};
   for (const f of preds) { let b = 0; f.probs.forEach((v, k) => { if (v > f.probs[b]) b = k; }); const n = f.lost ? 'LOST' : (f.probs[b] < 0.4 ? 'unsure' : app.clf.meta.classes[b]); seen[n] = (seen[n] || 0) + 1; }
   console.log(`[clf${CLF_FLIP ? ' flip' : ''}] cycle ${cycle + 1}: ${preds.length} windows (~${Math.round(preds.length / (8 * beatDur))}/s), predicted: ${JSON.stringify(seen)}, events: ` +
     (events.map(e => `${e.name}@${(e.t - t0).toFixed(2)}s(${Math.round(100 * e.conf)}%)`).join(' ') || 'none') +
-    ` | expected ${expected.join(' ')} | result ${slots.map(sl => sl.status[0]).join('')}`);
+    ` | expected ${expected.join(' ')} | result ${slots.map(sl => sl.status[0]).join('')} | speed: ${speed}`);
   const visible = preds.length ? Math.round(100 * (1 - preds.filter(f => f.lost).length / preds.length)) : 0;
 
   slots.forEach((slot, ak) => {

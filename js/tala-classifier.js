@@ -293,35 +293,76 @@ export class TalaClassifier {
     const flat = new Float32Array(await (await fetch(weightsUrl)).arrayBuffer());
     const model = buildModel(tf);
     loadWeights(tf, model, flat, meta.weightShapes);
-    return new TalaClassifier(model, meta);
+    const clf = new TalaClassifier(model, meta);
+    await clf.warmUp();
+    return clf;
   }
   constructor(model, meta) {
     this.model = model; this.meta = meta;
     this.resampler = new FrameResampler();
     this.buffer = new WindowBuffer(meta.mean, meta.std);
-    this.history = [];              // [{t, probs, lost}] kept for the decoder
+    this.history = [];              // [{t, probs, lost}] kept for the decoder; probs is null until the model has answered
+    this.pending = Promise.resolve();
+    this.stats = { frames: 0, inferN: 0, inferMs: 0, inferMax: 0 };   // for the console debug line: how fast is this device?
   }
-  reset() { this.resampler.reset(); this.buffer.reset(); this.history = []; }
+  reset() { this.resampler.reset(); this.buffer.reset(); this.history = []; this.pending = Promise.resolve(); }
 
-  /** Class probabilities for one standardised window (Float32Array(45*68)). */
+  /**
+   * Run the network once on dummy input, for the batch sizes a live frame produces. The first call on a GPU backend
+   * compiles shaders and can freeze the page for seconds; do it while the "loading" message is still showing.
+   */
+  async warmUp() {
+    await tf.ready();
+    for (const n of [1, 2, 3, 4]) {
+      const x = tf.zeros([n, WIN, N_FEATURES]);
+      const y = this.model.predict(x);
+      await y.data();
+      x.dispose(); y.dispose();
+    }
+  }
+
+  /** Class probabilities for one standardised window (Float32Array(45*68)). Blocking; used by the tests. */
   predictWindow(window) {
     return Array.from(tf.tidy(() => this.model.predict(tf.tensor(window, [1, WIN, N_FEATURES])).dataSync()));
   }
 
+  /**
+   * Classify several windows with ONE call and read the result back asynchronously, so the camera loop is never blocked
+   * waiting for the GPU. Fills in `entries[i].probs` when the answer arrives (a few ms later).
+   */
+  _infer(entries, windows) {
+    const t0 = performance.now(), k = this.meta.classes.length, size = WIN * N_FEATURES;
+    const flat = new Float32Array(windows.length * size);
+    windows.forEach((w, i) => flat.set(w, i * size));
+    const out = tf.tidy(() => this.model.predict(tf.tensor(flat, [windows.length, WIN, N_FEATURES])));
+    const job = out.data().then(arr => {
+      entries.forEach((f, i) => { f.probs = Array.from(arr.subarray(i * k, (i + 1) * k)); });
+      out.dispose();
+      const dt = performance.now() - t0, st = this.stats;
+      st.inferN++; st.inferMs += dt; if (dt > st.inferMax) st.inferMax = dt;
+    });
+    this.pending = this.pending.then(() => job);
+  }
+
+  /** Resolves when every window pushed so far has its probabilities. */
+  flush() { return this.pending; }
+
   /** Feed one raw MediaPipe frame (tMs from performance.now(), lm = 21 points or null). Returns the new prediction frames. */
   push(tMs, lm, keepSeconds = 12) {
-    const fresh = [];
+    const fresh = [], wins = [];
+    this.stats.frames++;
     for (const g of this.resampler.push(tMs, lm)) {
       for (const w of this.buffer.push(g)) {
-        const f = { t: w.t, probs: this.predictWindow(w.window), lost: w.lost };
-        this.history.push(f); fresh.push(f);
+        const f = { t: w.t, probs: null, lost: w.lost };
+        this.history.push(f); fresh.push(f); wins.push(w.window);
       }
     }
+    if (wins.length) this._infer(fresh, wins);
     const cut = (fresh.length ? fresh[fresh.length - 1].t : 0) - keepSeconds;
     while (this.history.length && this.history[0].t < cut) this.history.shift();
     return fresh;
   }
 
-  /** Events in the recent history. bpm = exercise tempo (needed for the refractory gap). */
-  events(bpm) { return decodeEvents(this.history, bpm, this.meta.detector); }
+  /** Events in the recent history. bpm = exercise tempo (needed for the refractory gap). Windows still waiting for the model are skipped. */
+  events(bpm) { return decodeEvents(this.history.filter(f => f.probs), bpm, this.meta.detector); }
 }
