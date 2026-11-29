@@ -123,7 +123,7 @@ const app = {
   state: MENU,
 
   // settings
-  exerciseKey: 'Sarali 1', ragaKey: 'mayamalavagowla', speed: 1, mode: 'air',
+  exerciseKey: 'Sarali 1', ragaKey: 'mayamalavagowla', speed: 1, mode: 'lap',
   shruti: 'C', bpm: 60,
 
   // exercise

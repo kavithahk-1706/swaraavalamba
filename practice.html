@@ -145,7 +145,7 @@
             <div class="tala-box" data-i="6">7<span class="tala-label">Beat</span></div>
             <div class="tala-box" data-i="7">8<span class="tala-label">Wave</span></div>
           </div>
-          <div class="tala-meta"><span id="talaMode">Mode: air</span><span id="talaCycle">Cycle –</span></div>
+          <div class="tala-meta"><span id="talaMode">Mode: lap</span><span id="talaCycle">Cycle –</span></div>
         </div>
 
         <div class="meter-panel">
@@ -239,10 +239,11 @@
           <div class="setting-row">
             <label class="setting-label" for="modeSelect">Tala mode</label>
             <select id="modeSelect">
-              <option value="air" selected>Air</option>
-              <option value="lap">Lap</option>
+              <option value="lap" selected>Lap</option>
+              <option value="air">Air</option>
             </select>
           </div>
+          <p id="modeHint" class="setting-hint">Keep only your hand in view, or your upper body with your hand clearly visible, so the camera tracks the right one.</p>
           <div class="setting-row">
             <label class="setting-label" for="clfToggle">Trained model for tala</label>
             <input id="clfToggle" type="checkbox" checked>
