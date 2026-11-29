@@ -6,3 +6,5 @@ node_modules/
 Thumbs.db
 .claude/
 assets/hand_landmarker.task
+tala_model/
+tala_model.zip

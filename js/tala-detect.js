@@ -29,7 +29,7 @@ const MODEL_LOCAL = 'assets/hand_landmarker.task';
 const MODEL_REMOTE = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task';
 
 /** Create a VIDEO-mode HandLandmarker (2 hands). Tries the local model, then the remote one. */
-export async function createHandLandmarker() {
+export async function createHandLandmarker(overrides = {}) {
   const { FilesetResolver, HandLandmarker } = await import(`${VISION_CDN}/vision_bundle.mjs`);
   const fileset = await FilesetResolver.forVisionTasks(`${VISION_CDN}/wasm`);
   let lastErr;
@@ -42,6 +42,7 @@ export async function createHandLandmarker() {
           numHands: 2,
           minHandDetectionConfidence: 0.5,
           minTrackingConfidence: 0.5,
+          ...overrides,
         });
       } catch (e) { lastErr = e; }
     }

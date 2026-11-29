@@ -19,6 +19,8 @@ import {
 import {
   CYCLE, HandTracker, createHandLandmarker, extractHand, checkTalaAkshara, drawHand,
 } from './tala-detect.js';
+import { TalaClassifier } from './tala-classifier.js';
+import { alignCycle, describeSlot } from './tala-tracker.js';
 
 const $ = id => document.getElementById(id);
 
@@ -26,6 +28,22 @@ const $ = id => document.getElementById(id);
 const MENU = 'MENU', COUNTDOWN = 'COUNTDOWN', RUNNING = 'RUNNING', RESULTS = 'RESULTS';
 const COUNT_IN_BEATS = 4;
 const VOTE_INTERVAL_MS = 33;          // ≈ the 30 fps vote rate of the Python demo
+
+// ── Learned tala classifier (ON by default; the "Trained model for tala" switch or ?clf=0 turns it off) ─
+// When it loads, air and lap modes are judged per cycle from the classifier's events; palm mode, the switch being off,
+// or any failure to load the model, uses the fixed-rule (deterministic) detector in tala-detect.js.
+const CLF_URL_OFF = new URLSearchParams(location.search).get('clf') === '0';
+const CLF_PREF_KEY = 'swara.useClf';
+function loadClfPref() {
+  try { return localStorage.getItem(CLF_PREF_KEY) !== '0'; } catch (e) { return true; }
+}
+// The classifier is fed the UN-mirrored hand (x -> 1-x): the recorder page (training data) detects on the raw camera frame, the app on a mirrored one.
+// Tested 29 Nov: flipped 11/16 vs unflipped 6/16. Add &flip=0 to switch it off.
+const CLF_FLIP = new URLSearchParams(location.search).get('flip') !== '0';
+const CLF_MODES = ['air', 'lap'];
+const CLF_TAIL_BEATS = 0.6;           // keep listening this long after a cycle ends: the last hit can land a little late
+const CLF_HISTORY_S = 20;             // seconds of predictions kept (one 8-beat cycle at 40 bpm is 12 s)
+const TFJS_URL = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js';
 const SPEED_LABELS = { 1: '1st speed (1/beat)', 2: '2nd speed (2/beat)', 4: '3rd speed (4/beat)' };
 
 // ── Exercises (degree notation; names resolved per raga) ───
@@ -110,6 +128,7 @@ const app = {
 
   // exercise
   notes: [], totalBeats: 0,
+  useClf: !CLF_URL_OFF && loadClfPref(), clfFailed: false, landmarkerCfg: null,
 
   // media
   video: $('video'), overlay: $('overlay'), overlayCtx: null,
@@ -118,6 +137,7 @@ const app = {
   audioCtx: null, listener: null, drone: null,
   lastVideoTime: -1, lastDetectTs: 0, lastResult: null,
   rightLm: null, signals: null, handWarning: '',
+  clf: null, clfCycle: 0,
 
   // countdown
   countdownStart: 0, countinPrevBeat: -1,
@@ -149,7 +169,7 @@ function rebuildExercise() {
   renderNotation();
   $('beatCounter').textContent = `${app.totalBeats} beats · ${app.totalBeats / 8} cycles`;
   $('talaCycle').textContent = 'Cycle –';
-  $('talaMode').textContent = `Mode: ${app.mode}`;
+  $('talaMode').textContent = talaModeLabel();
 }
 
 function renderNotation() {
@@ -272,7 +292,7 @@ function setStatusMsg(text) {
 }
 
 function setControlsLocked(locked) {
-  for (const id of ['exerciseSelect', 'ragaSelect', 'speedSelect', 'modeSelect', 'shrutiSelect', 'bpmInput']) {
+  for (const id of ['exerciseSelect', 'ragaSelect', 'speedSelect', 'modeSelect', 'clfToggle', 'shrutiSelect', 'bpmInput']) {
     $(id).disabled = locked;
   }
 }
@@ -338,8 +358,70 @@ async function ensureCamera() {
   await app.video.play();
 }
 
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement('script');
+    el.src = src; el.onload = resolve; el.onerror = () => reject(new Error(`could not load ${src}`));
+    document.head.appendChild(el);
+  });
+}
+
 async function ensureLandmarker() {
-  if (!app.landmarker) app.landmarker = await createHandLandmarker();
+  // trained-model mode (air / lap): same MediaPipe settings as the recorder page the training clips came from (one hand, 0.3 thresholds).
+  // Everything else (palm mode, model switched off) keeps the original settings. Rebuild the landmarker when that choice changes.
+  const cfg = app.useClf && CLF_MODES.includes(app.mode) ? 'clf' : 'std';
+  if (app.landmarker && app.landmarkerCfg !== cfg) {
+    try { app.landmarker.close(); } catch (e) { /* ignore */ }
+    app.landmarker = null;
+  }
+  if (!app.landmarker) {
+    app.landmarker = await createHandLandmarker(cfg === 'clf'
+      ? { numHands: 1, minHandDetectionConfidence: 0.3, minHandPresenceConfidence: 0.3, minTrackingConfidence: 0.3 } : {});
+    app.landmarkerCfg = cfg;
+  }
+  if (app.useClf && !app.clf && !app.clfFailed) {
+    try {
+      if (!window.tf) await loadScript(TFJS_URL);
+      app.clf = await TalaClassifier.load('assets/swara_weights.bin', 'assets/swara_meta.json');
+      console.info('Tala classifier loaded');
+    } catch (e) {
+      console.warn('Tala classifier unavailable, using the fixed-rule detector instead:', e);
+      app.clf = null;
+      app.clfFailed = true;
+    }
+  }
+  updateClfUi();
+}
+
+/** True when the learned classifier is loaded AND supports the current mode. */
+function clfActive() { return app.useClf && Boolean(app.clf) && CLF_MODES.includes(app.mode); }
+
+/** What the user chose (before the model has necessarily loaded): drives the labels. */
+function clfWanted() { return app.useClf && !app.clfFailed && CLF_MODES.includes(app.mode); }
+
+const CLF_OFF_CONFIRM =
+  'Switch off the trained model?\n\n' +
+  'The trained model is a small neural network that learned from recordings of real hands. It reads your beats, waves and finger counts, ' +
+  'then checks the whole 8-count cycle in order.\n\n' +
+  'Without it the app uses fixed rules (deterministic maths) that judge each beat on its own. They are simpler and need no model download, ' +
+  'but they are the fallback, not the recommended choice for air and lap mode.\n\n' +
+  'Switch it off anyway?';
+
+function talaModeLabel() {
+  return `Mode: ${app.mode}${clfWanted() ? ' · trained model' : ' · fixed rules'}`;
+}
+
+function updateClfUi() {
+  const t = $('clfToggle');
+  if (!t) return;
+  t.checked = app.useClf;
+  $('talaMode').textContent = talaModeLabel();
+  let msg;
+  if (!app.useClf) msg = 'Off: tala is checked with fixed rules (deterministic maths), each beat on its own.';
+  else if (app.clfFailed) msg = 'The trained model could not be loaded, so fixed rules are being used. Reload the page to try again.';
+  else if (!CLF_MODES.includes(app.mode)) msg = 'Palm mode always uses fixed rules: the trained model only supports air and lap.';
+  else msg = 'On (recommended): the trained model reads your hand and each 8-count cycle is checked in order.';
+  $('clfHint').textContent = msg;
 }
 
 async function ensureMic() {
@@ -388,11 +470,17 @@ function detectHands(now) {
       app.lastResult = null;
     }
     const pick = app.tracker.pick(app.lastResult, app.mode);
+    // classifier mode: the recorder had no left/right filter. During a palm flip MediaPipe often relabels the hand,
+    // so if exactly one hand is visible, keep it whatever its label says (the tracker would drop it as 'Use your RIGHT hand').
+    if (clfActive() && !pick.lm && app.lastResult && app.lastResult.landmarks && app.lastResult.landmarks.length === 1) {
+      pick.lm = app.lastResult.landmarks[0]; pick.warning = ''; pick.score = app.lastResult.handedness?.[0]?.[0]?.score ?? 0;
+    }
     app.rightLm = pick.lm;
     app.handWarning = pick.warning;
     app.signals = pick.lm ? extractHand(pick.lm) : null;
     if (app.signals) app.signals.hand_score = pick.score ?? 0;
     sampleHand(now);
+    if (clfActive()) app.clf.push(now, CLF_FLIP && app.rightLm ? app.rightLm.map(p => ({ x: 1 - p.x, y: p.y, z: p.z })) : app.rightLm, CLF_HISTORY_S);   // flip=1: un-mirror, like the recorder page
   }
 
   // draw landmarks every frame
@@ -512,6 +600,7 @@ function startRunning(now) {
   app.startTime = now;
   app.curBeat = 0;
   app.prevBeat = -1;
+  app.clfCycle = 0;
   app.handBuf = [];
   app.prevPalmZ = null;
   app.swaraResults = [];
@@ -526,6 +615,7 @@ function startRunning(now) {
     app: 'swaravalamba-web',
     startedAt: new Date().toISOString(),
     exercise: app.exerciseKey, raga: app.ragaKey, speed: app.speed, mode: app.mode,
+    talaMethod: clfActive() ? 'model' : 'rules',
     shruti: app.shruti, bpm: app.bpm,
     notes: [...app.notes], totalBeats: app.totalBeats,
     schema: 2,
@@ -606,6 +696,55 @@ function scoreTalaBeat(beatIdx) {
   if (app.handBuf.length) app.prevPalmZ = app.handBuf[app.handBuf.length - 1].palm_z;
 }
 
+/**
+ * Classifier mode: judge one whole cycle from the events the model saw.  The window starts at the first click and runs 8 beats
+ * after the cycle's first click, so a late last hit still belongs to its own cycle. Only the
+ * ORDER of actions is judged, not the exact timing (students play a little ahead of / behind the click).
+ */
+function scoreClfCycle(cycle, beatDur) {
+  const t0 = app.startTime / 1000 + cycle * 8 * beatDur;   // cycle boundary = the click of its first beat (live runs: the last wave of a cycle lands up to ~0.9 beat late, so a half-beat-early window pushed it into the next cycle)
+  const t1 = t0 + 8 * beatDur;
+  const expected = CYCLE.map(c => c.check);
+  const preds = app.clf.history.filter(f => f.t >= t0 && f.t < t1);
+  const handLost = !preds.length || preds.filter(f => f.lost).length / preds.length > 0.5;
+  const events = handLost ? [] : app.clf.events(app.bpm).filter(e => e.t >= t0 && e.t < t1);
+  const { slots } = alignCycle(events, expected);
+  // Safety: a hit only counts for the slot it belongs to if it happened near that slot's click. Order alone would
+  // credit a lone 'ring' seen 3 beats late (or noise from a half-visible hand) to the ring slot. Never assume: those become 'missing'.
+  const MAX_OFF_BEATS = 1.5;
+  slots.forEach((sl, ak) => {
+    if (sl.status !== 'missing' && Math.abs(sl.t - (t0 + ak * beatDur)) > MAX_OFF_BEATS * beatDur) Object.assign(sl, { status: 'missing', got: null, t: null, conf: 0 });
+  });
+  // debug line: paste this from the console if the boxes look wrong
+  const seen = {};
+  for (const f of preds) { let b = 0; f.probs.forEach((v, k) => { if (v > f.probs[b]) b = k; }); const n = f.lost ? 'LOST' : (f.probs[b] < 0.4 ? 'unsure' : app.clf.meta.classes[b]); seen[n] = (seen[n] || 0) + 1; }
+  console.log(`[clf${CLF_FLIP ? ' flip' : ''}] cycle ${cycle + 1}: ${preds.length} windows (~${Math.round(preds.length / (8 * beatDur))}/s), predicted: ${JSON.stringify(seen)}, events: ` +
+    (events.map(e => `${e.name}@${(e.t - t0).toFixed(2)}s(${Math.round(100 * e.conf)}%)`).join(' ') || 'none') +
+    ` | expected ${expected.join(' ')} | result ${slots.map(sl => sl.status[0]).join('')}`);
+  const visible = preds.length ? Math.round(100 * (1 - preds.filter(f => f.lost).length / preds.length)) : 0;
+
+  slots.forEach((slot, ak) => {
+    const ok = !handLost && slot.status === 'ok';
+    const detail = handLost ? 'no hand' : describeSlot(slot, expected[ak]);
+    app.talaResults.push({ beat: cycle * 8 + ak, akshara: ak, correct: ok, detail, conf: slot.conf, handConf: visible });
+    app.talaBoxes[ak] = ok;
+    app.talaConf[ak] = slot.conf;
+    recordEvent('tala', {
+      beat: cycle * 8 + ak, akshara: ak, expected: expected[ak],
+      action: slot.got || 'none', finger: null, correct: ok, detail, conf: slot.conf, handConf: visible,
+    });
+  });
+  renderMeters();
+}
+
+/** Score every cycle that has finished (plus the listening tail). elapsed = Infinity flushes the rest. */
+function scoreClfCycles(elapsed, beatDur) {
+  const nCycles = Math.floor(app.totalBeats / 8);
+  while (app.clfCycle < nCycles && elapsed >= ((app.clfCycle + 1) * 8 + CLF_TAIL_BEATS) * beatDur) {
+    scoreClfCycle(app.clfCycle++, beatDur);
+  }
+}
+
 function onNewBeat(curBeat) {
   const ak = curBeat % 8;
   playClick(ak === 0);
@@ -613,10 +752,12 @@ function onNewBeat(curBeat) {
 
   if (app.prevBeat >= 0) {
     scoreOnBeatBoundary();
-    scoreTalaBeat(app.prevBeat);
-    if (ak === 0) {   // new cycle
-      app.talaBoxes = new Array(8).fill(null);
-      app.talaConf = new Array(8).fill(null);
+    if (!clfActive()) {                 // classifier mode scores a whole cycle at once (scoreClfCycles)
+      scoreTalaBeat(app.prevBeat);
+      if (ak === 0) {   // new cycle
+        app.talaBoxes = new Array(8).fill(null);
+        app.talaConf = new Array(8).fill(null);
+      }
     }
     renderMeters();
   }
@@ -628,7 +769,11 @@ function tickRunning(now, newFrame) {
   const beatDur = 60 / app.bpm;
   const elapsed = (now - app.startTime) / 1000;
   const curBeat = Math.floor(elapsed / beatDur);
-  if (curBeat >= app.totalBeats) { finishRun(); return; }
+  if (curBeat >= app.totalBeats) {
+    if (clfActive() && elapsed < (app.totalBeats + CLF_TAIL_BEATS) * beatDur) return;   // let the last hit arrive first
+    finishRun();
+    return;
+  }
   app.curBeat = curBeat;
 
   if (newFrame && app.signals) app.handBuf.push(app.signals);
@@ -653,6 +798,7 @@ function tickRunning(now, newFrame) {
   }
 
   if (curBeat !== app.prevBeat) onNewBeat(curBeat);
+  if (clfActive()) scoreClfCycles(elapsed, beatDur);
 
   // UI
   const ak = curBeat % 8;
@@ -669,7 +815,8 @@ function tickRunning(now, newFrame) {
 
 /** Score whatever is still pending, then show the results. */
 function finishRun() {
-  if (app.prevBeat >= 0 && app.talaResults.length < app.totalBeats) scoreTalaBeat(app.prevBeat);
+  if (clfActive()) scoreClfCycles(Infinity, 60 / app.bpm);
+  else if (app.prevBeat >= 0 && app.talaResults.length < app.totalBeats) scoreTalaBeat(app.prevBeat);
 
   const runs = votesToRuns(app.beatVotes, 2);
   const spb = app.speed, n = app.notes.length, prev = app.prevBeat;
@@ -875,6 +1022,7 @@ function init() {
   app.mode = $('modeSelect').value;
   app.shruti = $('shrutiSelect').value;
   app.bpm = clampBpm($('bpmInput').value);
+  updateClfUi();
 
   $('exerciseSelect').addEventListener('change', e => { app.exerciseKey = e.target.value; rebuildExercise(); });
   $('ragaSelect').addEventListener('change', e => {
@@ -886,7 +1034,13 @@ function init() {
   $('modeSelect').addEventListener('change', e => {
     app.mode = e.target.value;
     app.tracker = new HandTracker();
-    $('talaMode').textContent = `Mode: ${app.mode}`;
+    updateClfUi();
+  });
+  $('clfToggle').addEventListener('change', e => {
+    if (!e.target.checked && !confirm(CLF_OFF_CONFIRM)) { e.target.checked = true; return; }
+    app.useClf = e.target.checked;
+    try { localStorage.setItem(CLF_PREF_KEY, app.useClf ? '1' : '0'); } catch (err) { /* private mode: fine */ }
+    updateClfUi();
   });
   $('shrutiSelect').addEventListener('change', e => {
     app.shruti = SHRUTI_LIST.includes(e.target.value) ? e.target.value : 'C';

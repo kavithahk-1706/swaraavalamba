@@ -1,0 +1,1086 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Swaravalamba — Tala Data Recorder</title>
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    .recorder-layout {
+      max-width: 1100px;
+      margin: 2rem auto;
+      padding: 0 1.5rem;
+    }
+
+    .recorder-header {
+      text-align: center;
+      margin-bottom: 2rem;
+    }
+
+    .recorder-header h1 {
+      font-family: var(--font-serif);
+      color: var(--text-primary);
+      font-size: 1.8rem;
+      margin-bottom: 0.3rem;
+    }
+
+    .recorder-header p {
+      color: var(--text-muted);
+      font-size: 0.95rem;
+    }
+
+    .recorder-grid {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 1.5rem;
+      align-items: start;
+    }
+
+    @media (max-width: 800px) {
+      .recorder-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* ── Control Panel ── */
+    .control-panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      padding: 1.5rem;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .control-group {
+      margin-bottom: 1.25rem;
+    }
+
+    .control-group:last-child {
+      margin-bottom: 0;
+    }
+
+    .control-group label {
+      display: block;
+      font-family: var(--font-sans);
+      font-weight: 600;
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 0.5rem;
+    }
+
+    .control-group select,
+    .control-group input[type="number"] {
+      width: 100%;
+      padding: 0.6rem 0.8rem;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 0.95rem;
+      transition: border-color var(--transition);
+    }
+
+    .control-group select:focus,
+    .control-group input:focus {
+      outline: none;
+      border-color: var(--accent-primary);
+    }
+
+    .framing-toggle {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    .framing-toggle button {
+      flex: 1;
+      padding: 0.5rem;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      background: var(--bg-primary);
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: all var(--transition);
+    }
+
+    .framing-toggle button.active {
+      background: var(--accent-primary);
+      color: white;
+      border-color: var(--accent-primary);
+    }
+
+    /* ── Metronome ── */
+    .metronome-section {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 1rem;
+      text-align: center;
+      margin-bottom: 1.25rem;
+    }
+
+    .bpm-display {
+      font-family: var(--font-serif);
+      font-size: 2.5rem;
+      font-weight: 700;
+      color: var(--accent-primary);
+      line-height: 1;
+      margin: 0.3rem 0;
+    }
+
+    .bpm-label {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .bpm-controls {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.75rem;
+      margin-top: 0.75rem;
+    }
+
+    .bpm-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 1px solid var(--border-color);
+      background: var(--bg-card);
+      color: var(--text-primary);
+      font-size: 1.2rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all var(--transition);
+    }
+
+    .bpm-btn:hover {
+      background: var(--accent-subtle);
+      border-color: var(--accent-primary);
+    }
+
+    .metronome-toggle {
+      padding: 0.5rem 1.2rem;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--accent-primary);
+      background: transparent;
+      color: var(--accent-primary);
+      font-family: var(--font-sans);
+      font-weight: 600;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: all var(--transition);
+    }
+
+    .metronome-toggle.active {
+      background: var(--accent-primary);
+      color: white;
+    }
+
+    .beat-indicator {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--border-color);
+      display: inline-block;
+      margin: 0 3px;
+      transition: background 0.1s;
+    }
+
+    .beat-indicator.flash {
+      background: var(--accent-glow);
+      box-shadow: 0 0 8px var(--accent-glow);
+    }
+
+    .beat-dots {
+      margin-top: 0.5rem;
+    }
+
+    /* ── Video + Status ── */
+    .video-area {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .video-container {
+      position: relative;
+      background: #000;
+      aspect-ratio: 4/3;
+    }
+
+    .video-container video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+
+    .video-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      pointer-events: none;
+    }
+
+    .hand-status {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      padding: 4px 10px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-sans);
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .hand-status.detected {
+      background: rgba(74, 124, 63, 0.85);
+      color: white;
+    }
+
+    .hand-status.edge {
+      background: rgba(200, 130, 20, 0.92);
+      color: white;
+    }
+
+    .hand-status.not-detected {
+      background: rgba(160, 48, 32, 0.85);
+      color: white;
+    }
+
+    .rec-badge {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      padding: 4px 10px;
+      border-radius: var(--radius-sm);
+      background: rgba(220, 38, 38, 0.9);
+      color: white;
+      font-family: var(--font-sans);
+      font-size: 0.8rem;
+      font-weight: 700;
+      display: none;
+      animation: rec-pulse 1s ease-in-out infinite;
+    }
+
+    @keyframes rec-pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+
+    .rec-badge.show { display: block; }
+
+    .rep-counter {
+      position: absolute;
+      bottom: 12px;
+      right: 12px;
+      padding: 6px 14px;
+      border-radius: var(--radius-sm);
+      background: rgba(0,0,0,0.7);
+      color: white;
+      font-family: var(--font-sans);
+      font-size: 1.1rem;
+      font-weight: 700;
+      display: none;
+    }
+
+    .rep-counter.show { display: block; }
+
+    .filename-preview {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      padding: 4px 10px;
+      border-radius: var(--radius-sm);
+      background: rgba(0,0,0,0.6);
+      color: #ccc;
+      font-family: monospace;
+      font-size: 0.75rem;
+    }
+
+    /* ── Record Button ── */
+    .video-controls {
+      padding: 1rem 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 1rem;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .record-btn {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      border: 3px solid var(--error);
+      background: transparent;
+      cursor: pointer;
+      position: relative;
+      transition: all var(--transition);
+    }
+
+    .record-btn::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--error);
+      transition: all 0.2s;
+    }
+
+    .record-btn.recording::after {
+      width: 22px;
+      height: 22px;
+      border-radius: 4px;
+    }
+
+    .record-btn:hover {
+      border-color: #c03030;
+    }
+
+    .save-info {
+      font-family: var(--font-sans);
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    .save-info strong {
+      color: var(--text-secondary);
+    }
+
+    /* ── Saved Clips Log ── */
+    .clips-log {
+      margin-top: 1.25rem;
+      border-top: 1px solid var(--border-subtle);
+      padding-top: 1rem;
+    }
+
+    .clips-log h3 {
+      font-family: var(--font-sans);
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 0.5rem;
+    }
+
+    .clip-entry {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.4rem 0;
+      border-bottom: 1px solid var(--border-subtle);
+      font-family: var(--font-sans);
+      font-size: 0.85rem;
+    }
+
+    .clip-entry .clip-name {
+      color: var(--text-primary);
+      font-family: monospace;
+      font-size: 0.8rem;
+    }
+
+    .clip-entry .clip-meta {
+      color: var(--text-muted);
+      font-size: 0.8rem;
+    }
+
+    .clip-entry .clip-check {
+      color: var(--success);
+      font-weight: 700;
+    }
+
+    .no-clips {
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      font-style: italic;
+    }
+
+    /* countdown overlay */
+    .countdown-overlay {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.6);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-serif);
+      font-size: 5rem;
+      font-weight: 700;
+      color: white;
+      z-index: 10;
+    }
+
+    .countdown-overlay.show {
+      display: flex;
+    }
+
+    /* muted notice */
+    .muted-notice {
+      text-align: center;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      padding: 0.3rem;
+      background: var(--bg-secondary);
+    }
+
+    .muted-notice span {
+      opacity: 0.7;
+    }
+  </style>
+</head>
+<body>
+  <div class="recorder-layout">
+    <div class="recorder-header">
+      <h1>🎯 Tala Data Recorder</h1>
+      <p>Record hand landmark data for classifier training — no audio captured</p>
+    </div>
+
+    <div class="recorder-grid">
+      <!-- Left: Controls -->
+      <div class="control-panel">
+        <div class="control-group">
+          <label>Mode</label>
+          <select id="mode">
+            <option value="lap">Lap (default)</option>
+            <option value="air">Air</option>
+            <option value="palm">Palm</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label>Kriya</label>
+          <select id="kriya">
+            <option value="chatusra_laghu">Chatusra Laghu (beat→pinky→ring→middle)</option>
+            <option value="drutam">Drutam (beat→wave)</option>
+            <option value="anudrutam">Anudrutam (beat)</option>
+            <option value="tisra_laghu">Tisra Laghu (beat→pinky→ring)</option>
+            <option value="khanda_laghu">Khanda Laghu (beat→pinky→ring→middle→index)</option>
+            <option value="misra_laghu">Misra Laghu (7 counts)</option>
+            <option value="sankirna_laghu">Sankirna Laghu (9 counts)</option>
+            <option value="idle">Idle (hand NOT counting)</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label>Framing</label>
+          <div class="framing-toggle">
+            <button class="active" data-framing="upper_body" onclick="setFraming(this)">Upper Body</button>
+            <button data-framing="hand_only" onclick="setFraming(this)">Hand Only</button>
+          </div>
+        </div>
+
+        <div class="control-group" id="styleGroup" style="display:none">
+          <label>Finger Style (air mode)</label>
+          <div class="framing-toggle">
+            <button class="active" data-style="thumb_touch" onclick="setStyle(this)">Thumb Touch</button>
+            <button data-style="open_hand" onclick="setStyle(this)">Open Hand</button>
+          </div>
+          <p style="font-size:0.75rem; color:var(--text-muted); margin-top:0.4rem" id="styleHint">
+            Fingers touch thumb tip for each count
+          </p>
+        </div>
+
+        <!-- Metronome -->
+        <div class="metronome-section">
+          <div class="bpm-label">Metronome</div>
+          <div class="bpm-display" id="bpmDisplay">80</div>
+          <div class="bpm-label">BPM</div>
+          <div class="bpm-controls">
+            <button class="bpm-btn" onclick="adjustBPM(-10)">−</button>
+            <button class="metronome-toggle" id="metronomeBtn" onclick="toggleMetronome()">Start</button>
+            <button class="bpm-btn" onclick="adjustBPM(10)">+</button>
+          </div>
+          <div class="beat-dots" id="beatDots">
+            <span class="beat-indicator" id="dot0"></span>
+            <span class="beat-indicator" id="dot1"></span>
+            <span class="beat-indicator" id="dot2"></span>
+            <span class="beat-indicator" id="dot3"></span>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label>Rep Marking</label>
+          <div class="framing-toggle">
+            <button class="active" data-repmode="auto" onclick="setRepMode(this)">Auto (metronome)</button>
+            <button data-repmode="manual" onclick="setRepMode(this)">Manual (spacebar)</button>
+          </div>
+          <p style="font-size:0.75rem; color:var(--text-muted); margin-top:0.4rem" id="repModeHint">
+            Rep boundaries auto-inserted every kriya cycle based on BPM
+          </p>
+        </div>
+
+        <div class="control-group">
+          <label>Target Reps</label>
+          <input type="number" id="targetReps" value="20" min="5" max="100">
+        </div>
+
+        <div class="control-group">
+          <label>Auto-stop after (seconds, 0 = off)</label>
+          <input type="number" id="autoStop" value="0" min="0" max="600">
+          <label style="margin-top:0.75rem">Start delay (seconds)</label>
+          <input type="number" id="startDelay" value="3" min="1" max="30">
+          <p style="font-size:0.75rem; color:var(--text-muted); margin-top:0.4rem">
+            A beep plays at Go and another when auto-stop saves the clip. Picking Idle sets auto-stop to 60s.
+          </p>
+        </div>
+
+        <!-- Clips log -->
+        <div class="clips-log">
+          <h3>Saved Clips (<span id="clipCount">0</span>)</h3>
+          <div id="clipList">
+            <div class="no-clips">No clips recorded yet</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Video -->
+      <div class="video-area">
+        <div class="muted-notice">
+          <span>🔇 Audio is muted — only landmark data is captured</span>
+        </div>
+        <div class="video-container">
+          <video id="video" autoplay playsinline muted></video>
+          <div class="video-overlay">
+            <div class="hand-status not-detected" id="handStatus">No hand</div>
+            <div class="rec-badge" id="recBadge">● REC</div>
+            <div class="rep-counter" id="repCounter">Rep 0 / 20</div>
+            <div class="filename-preview" id="filenamePreview">lap_chatusra_laghu_80bpm_upper_body_001.json</div>
+            <div class="countdown-overlay" id="countdown"></div>
+          </div>
+        </div>
+        <div class="video-controls">
+          <div class="save-info">
+            <strong id="filenameLabel">lap_chatusra_laghu_80bpm_upper_body_001.json</strong>
+          </div>
+          <button class="record-btn" id="recordBtn" onclick="toggleRecording()"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    // ═══ MediaPipe Hand Landmarker ═══
+    import { HandLandmarker, FilesetResolver } from
+      'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/vision_bundle.mjs';
+
+    let handLandmarker = null;
+    let video = document.getElementById('video');
+    let isRecording = false;
+    let recordedFrames = [];
+    let repCount = 0;
+    let clipNumber = 1;
+    let savedClips = [];
+    let animFrameId = null;
+
+    // ═══ Metronome (Web Audio) ═══
+    let audioCtx = null;
+    let metronomeInterval = null;
+    let metronomeRunning = false;
+    let bpm = 80;
+    let beatIndex = 0;
+    let repMode = 'auto'; // 'auto' or 'manual'
+    let beatsInCurrentRep = 0;
+
+    // beats per rep for each kriya
+    const BEATS_PER_KRIYA = {
+      chatusra_laghu: 4,
+      drutam: 2,
+      anudrutam: 1,
+      tisra_laghu: 3,
+      khanda_laghu: 5,
+      misra_laghu: 7,
+      sankirna_laghu: 9,
+      adi_full: 8,  // laghu(4) + drutam(2) + drutam(2)
+      idle: 4       // no reps for idle; only used to size the beat dots
+    };
+
+    let fingerStyle = 'thumb_touch'; // 'thumb_touch' or 'open_hand' (air mode only)
+
+    window.setStyle = function(btn) {
+      document.querySelectorAll('[data-style]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      fingerStyle = btn.dataset.style;
+      document.getElementById('styleHint').textContent =
+        fingerStyle === 'thumb_touch'
+          ? 'Fingers touch thumb tip for each count'
+          : 'Fingers extend outward without touching thumb';
+      updateFilename();
+    };
+
+    function updateStyleVisibility() {
+      const mode = document.getElementById('mode').value;
+      document.getElementById('styleGroup').style.display = mode === 'air' ? '' : 'none';
+    }
+
+    window.setRepMode = function(btn) {
+      document.querySelectorAll('[data-repmode]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      repMode = btn.dataset.repmode;
+      document.getElementById('repModeHint').textContent =
+        repMode === 'auto'
+          ? 'Rep boundaries auto-inserted every kriya cycle based on BPM'
+          : 'Press spacebar between reps to insert boundary markers';
+    };
+
+    window.adjustBPM = function(delta) {
+      bpm = Math.max(30, Math.min(200, bpm + delta));
+      document.getElementById('bpmDisplay').textContent = bpm;
+      if (metronomeRunning) {
+        stopMetronome();
+        startMetronome();
+      }
+      updateFilename();
+    };
+
+    window.toggleMetronome = function() {
+      if (metronomeRunning) {
+        stopMetronome();
+      } else {
+        startMetronome();
+      }
+    };
+
+    function startMetronome() {
+      if (!audioCtx) audioCtx = new AudioContext();
+      metronomeRunning = true;
+      beatIndex = 0;
+      beatsInCurrentRep = 0;
+      document.getElementById('metronomeBtn').textContent = 'Stop';
+      document.getElementById('metronomeBtn').classList.add('active');
+      updateBeatDots();
+
+      tick(); // first tick immediately
+      metronomeInterval = setInterval(tick, (60 / bpm) * 1000);
+    }
+
+    function updateBeatDots() {
+      const kriya = document.getElementById('kriya').value;
+      const count = BEATS_PER_KRIYA[kriya] || 4;
+      const container = document.getElementById('beatDots');
+      container.innerHTML = '';
+      for (let i = 0; i < count; i++) {
+        const dot = document.createElement('span');
+        dot.className = 'beat-indicator';
+        dot.id = 'dot' + i;
+        container.appendChild(dot);
+      }
+    }
+
+    function stopMetronome() {
+      metronomeRunning = false;
+      clearInterval(metronomeInterval);
+      document.getElementById('metronomeBtn').textContent = 'Start';
+      document.getElementById('metronomeBtn').classList.remove('active');
+      document.querySelectorAll('.beat-indicator').forEach(d => d.classList.remove('flash'));
+    }
+
+    function tick() {
+      const kriya = document.getElementById('kriya').value;
+      const beatsPerRep = BEATS_PER_KRIYA[kriya] || 4;
+
+      // visual flash
+      document.querySelectorAll('.beat-indicator').forEach(d => d.classList.remove('flash'));
+      const dot = document.getElementById('dot' + (beatIndex % beatsPerRep));
+      if (dot) dot.classList.add('flash');
+
+      // audio click — accent on beat 1 of each rep
+      const isAccent = beatsInCurrentRep === 0;
+      if (audioCtx) {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.frequency.value = isAccent ? 1000 : 700;
+        gain.gain.value = isAccent ? 0.12 : 0.08;
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+        osc.start(audioCtx.currentTime);
+        osc.stop(audioCtx.currentTime + 0.08);
+      }
+
+      beatIndex++;
+      beatsInCurrentRep++;
+
+      // auto rep marker
+      if (beatsInCurrentRep >= beatsPerRep) {
+        beatsInCurrentRep = 0;
+        if (repMode === 'auto' && isRecording && kriya !== 'idle') {
+          repCount++;
+          recordedFrames.push({ t: performance.now(), marker: 'rep_boundary' });
+          updateRepCounter();
+        }
+      }
+    }
+
+    // ═══ Camera ═══
+    async function initCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+          audio: false // NO AUDIO — muted by default
+        });
+        video.srcObject = stream;
+        await video.play();
+      } catch (e) {
+        console.error('Camera error:', e);
+        document.getElementById('handStatus').textContent = 'Camera error';
+      }
+    }
+
+    // ═══ MediaPipe Init ═══
+    async function initMediaPipe() {
+      const vision = await FilesetResolver.forVisionTasks(
+        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm'
+      );
+      handLandmarker = await HandLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+          delegate: 'GPU'
+        },
+        runningMode: 'VIDEO',
+        numHands: 1,
+        // lower than the 0.5 defaults so tracking holds on through palm flips / dark clothing
+        minHandDetectionConfidence: 0.3,
+        minHandPresenceConfidence: 0.3,
+        minTrackingConfidence: 0.3
+      });
+      console.log('MediaPipe Hand Landmarker ready');
+      detectLoop();
+    }
+
+    // ═══ Detection Loop ═══
+    let lastTimestamp = -1;
+
+    function detectLoop() {
+      if (!handLandmarker || !video.videoWidth) {
+        animFrameId = requestAnimationFrame(detectLoop);
+        return;
+      }
+
+      const now = performance.now();
+      if (now === lastTimestamp) {
+        animFrameId = requestAnimationFrame(detectLoop);
+        return;
+      }
+      lastTimestamp = now;
+
+      const result = handLandmarker.detectForVideo(video, now);
+      const statusEl = document.getElementById('handStatus');
+
+      if (result.landmarks && result.landmarks.length > 0) {
+        if (nearEdge(result.landmarks[0])) {
+          statusEl.textContent = '⚠️ Hand at frame edge — move it up / into view';
+          statusEl.className = 'hand-status edge';
+        } else {
+          statusEl.textContent = '✋ Hand detected';
+          statusEl.className = 'hand-status detected';
+        }
+
+        if (isRecording) {
+          // flatten 21 landmarks × 3 coords = 63 features
+          const landmarks = result.landmarks[0];
+          const frame = [];
+          for (const lm of landmarks) {
+            frame.push(lm.x, lm.y, lm.z);
+          }
+          recordedFrames.push({
+            t: now,
+            lm: frame
+          });
+        }
+      } else {
+        statusEl.textContent = 'No hand';
+        statusEl.className = 'hand-status not-detected';
+
+        if (isRecording) {
+          // still record idle frames (they're training data for 'idle' class)
+          recordedFrames.push({
+            t: now,
+            lm: null
+          });
+        }
+      }
+
+      animFrameId = requestAnimationFrame(detectLoop);
+    }
+
+    // ═══ Recording ═══
+    let recStartTime = 0;
+    let autoStopTimer = null;
+    let countingDown = false;
+
+    function beep(freq, ms) {
+      try {
+        if (!audioCtx) audioCtx = new AudioContext();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.frequency.value = freq;
+        gain.gain.value = 0.15;
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + ms / 1000);
+        osc.start();
+        osc.stop(audioCtx.currentTime + ms / 1000);
+      } catch (e) { /* beep is just a convenience */ }
+    }
+
+    function stopRecording() {
+      if (!isRecording) return;
+      isRecording = false;
+      clearInterval(autoStopTimer);
+      document.getElementById('recordBtn').classList.remove('recording');
+      document.getElementById('recBadge').classList.remove('show');
+      document.getElementById('repCounter').classList.remove('show');
+      saveRecording();
+    }
+
+    window.toggleRecording = async function() {
+      if (countingDown) return; // ignore clicks during the countdown
+
+      const btn = document.getElementById('recordBtn');
+      const badge = document.getElementById('recBadge');
+      const counter = document.getElementById('repCounter');
+
+      if (!isRecording) {
+        // unlock audio now, while the click still counts as a user gesture
+        if (!audioCtx) audioCtx = new AudioContext();
+        audioCtx.resume();
+
+        const delay = Math.max(1, parseInt(document.getElementById('startDelay').value) || 3);
+        const autoStopSec = parseInt(document.getElementById('autoStop').value) || 0;
+
+        // start countdown
+        countingDown = true;
+        const overlay = document.getElementById('countdown');
+        overlay.classList.add('show');
+        for (let i = delay; i > 0; i--) {
+          overlay.textContent = i;
+          await sleep(1000);
+        }
+        overlay.textContent = 'Go!';
+        beep(1200, 150);
+        await sleep(500);
+        overlay.classList.remove('show');
+        countingDown = false;
+
+        // start recording
+        isRecording = true;
+        recordedFrames = [];
+        repCount = 0;
+        beatsInCurrentRep = 0;
+        recStartTime = performance.now();
+        btn.classList.add('recording');
+        badge.classList.add('show');
+        counter.classList.add('show');
+        updateRepCounter();
+
+        if (autoStopSec > 0) {
+          autoStopTimer = setInterval(() => {
+            if ((performance.now() - recStartTime) / 1000 >= autoStopSec) {
+              beep(600, 400); // "done" beep
+              stopRecording();
+            }
+          }, 100);
+        }
+      } else {
+        // stop recording → save
+        stopRecording();
+      }
+    };
+
+    // true if any landmark is within ~3% of (or past) the frame border → tracking gets unreliable
+    function nearEdge(lms) {
+      for (const p of lms) {
+        if (p.y > 0.97 || p.y < 0.03 || p.x > 0.97 || p.x < 0.03) return true;
+      }
+      return false;
+    }
+
+    function edgePct() {
+      const f = recordedFrames.filter(x => !x.marker && x.lm);
+      if (!f.length) return 0;
+      const bad = f.filter(x => {
+        for (let i = 0; i < 63; i += 3) {
+          const px = x.lm[i], py = x.lm[i + 1];
+          if (py > 0.97 || py < 0.03 || px > 0.97 || px < 0.03) return true;
+        }
+        return false;
+      }).length;
+      return 100 * bad / f.length;
+    }
+
+    function dropoutPct() {
+      const f = recordedFrames.filter(x => !x.marker);
+      if (!f.length) return 0;
+      return 100 * f.filter(x => x.lm === null).length / f.length;
+    }
+
+    function updateRepCounter() {
+      const d = dropoutPct();
+      const lost = `lost ${d.toFixed(0)}%` + (d > 15 ? ' ⚠️' : '');
+      const autoStopSec = parseInt(document.getElementById('autoStop').value) || 0;
+      const elapsed = isRecording ? Math.round((performance.now() - recStartTime) / 1000) : 0;
+      const timePart = autoStopSec > 0 ? ` · ${elapsed}s / ${autoStopSec}s` : ` · ${elapsed}s`;
+      const el = document.getElementById('repCounter');
+      if (document.getElementById('kriya').value === 'idle') {
+        el.textContent = `Idle${timePart} · ${lost}`;
+        return;
+      }
+      const target = parseInt(document.getElementById('targetReps').value) || 20;
+      el.textContent = `Rep ${repCount} / ${target}${timePart} · ${lost}`;
+    }
+    // refresh the dropout readout while recording (reps can be seconds apart)
+    setInterval(() => { if (isRecording) updateRepCounter(); }, 1000);
+
+    // Manual rep counter — press space while recording (manual mode only)
+    document.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && isRecording && repMode === 'manual' &&
+          document.getElementById('kriya').value !== 'idle') {
+        e.preventDefault();
+        repCount++;
+        recordedFrames.push({ t: performance.now(), marker: 'rep_boundary' });
+        updateRepCounter();
+      } else if (e.code === 'Space' && isRecording && repMode === 'auto') {
+        e.preventDefault(); // still prevent scroll, but don't insert marker
+      }
+    });
+
+    // one place that builds the filename, so the preview and the saved file always match
+    function buildFilename() {
+      const mode = document.getElementById('mode').value;
+      const kriya = document.getElementById('kriya').value;
+      const framing = document.querySelector('.framing-toggle .active').dataset.framing;
+      const nn = String(clipNumber).padStart(3, '0');
+      if (kriya === 'idle') return `${mode}_idle_${framing}_${nn}.json`;
+      const stylePart = mode === 'air' ? `_${fingerStyle}` : '';
+      return `${mode}_${kriya}_${bpm}bpm_${framing}${stylePart}_${nn}.json`;
+    }
+
+    function saveRecording() {
+      const mode = document.getElementById('mode').value;
+      const kriya = document.getElementById('kriya').value;
+      const framing = document.querySelector('.framing-toggle .active').dataset.framing;
+      const filename = buildFilename();
+
+      const data = {
+        metadata: {
+          mode,
+          kriya,
+          bpm: kriya === 'idle' ? null : bpm,
+          framing,
+          fingerStyle: mode === 'air' ? fingerStyle : null,
+          repMode,
+          clipNumber,
+          repCount,
+          dropoutPct: Math.round(dropoutPct() * 10) / 10,
+          edgePct: Math.round(edgePct() * 10) / 10,
+          avgFps: (() => {
+            const f = recordedFrames.filter(x => !x.marker);
+            if (f.length < 2) return 0;
+            return Math.round(10 * f.length / ((f[f.length - 1].t - f[0].t) / 1000)) / 10;
+          })(),
+          totalFrames: recordedFrames.length,
+          durationMs: recordedFrames.length > 1 ? recordedFrames[recordedFrames.length-1].t - recordedFrames[0].t : 0,
+          recordedAt: new Date().toISOString()
+        },
+        frames: recordedFrames
+      };
+
+      // save as JSON download
+      const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      // log it
+      savedClips.push({ filename, frames: recordedFrames.length, reps: repCount });
+      clipNumber++;
+      updateClipLog();
+      updateFilename();
+    }
+
+    function updateClipLog() {
+      const list = document.getElementById('clipList');
+      const count = document.getElementById('clipCount');
+      count.textContent = savedClips.length;
+
+      if (savedClips.length === 0) {
+        list.innerHTML = '<div class="no-clips">No clips recorded yet</div>';
+        return;
+      }
+
+      list.innerHTML = savedClips.map(c => `
+        <div class="clip-entry">
+          <span class="clip-name">${c.filename}</span>
+          <span class="clip-meta">${c.frames} frames, ${c.reps} reps</span>
+          <span class="clip-check">✓</span>
+        </div>
+      `).join('');
+    }
+
+    // ═══ Filename Preview ═══
+    function updateFilename() {
+      const mode = document.getElementById('mode').value;
+      const kriya = document.getElementById('kriya').value;
+      const framing = document.querySelector('.framing-toggle .active').dataset.framing;
+      const fn = buildFilename();
+      document.getElementById('filenamePreview').textContent = fn;
+      document.getElementById('filenameLabel').textContent = fn;
+    }
+
+    window.setFraming = function(btn) {
+      document.querySelectorAll('.framing-toggle button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      updateFilename();
+    };
+
+    document.getElementById('mode').addEventListener('change', () => {
+      updateFilename();
+      updateStyleVisibility();
+    });
+    document.getElementById('kriya').addEventListener('change', () => {
+      updateFilename();
+      updateBeatDots();
+      beatsInCurrentRep = 0;
+      // idle clips: nothing to count, so stop on a timer (60s); other kriyas: manual stop
+      document.getElementById('autoStop').value =
+        document.getElementById('kriya').value === 'idle' ? 60 : 0;
+    });
+
+    function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+    // ═══ Theme toggle (inherit from main site) ═══
+    const saved = localStorage.getItem('theme');
+    if (saved) document.documentElement.setAttribute('data-theme', saved);
+
+    // ═══ Init ═══
+    initCamera().then(initMediaPipe);
+    updateFilename();
+    updateBeatDots();
+    updateStyleVisibility();
+  </script>
+</body>
+</html>

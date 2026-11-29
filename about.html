@@ -67,10 +67,17 @@
         </p>
         <p>
           For tālam, the system extracts a few key signals from your hand: finger-to-thumb
-          distances (for counting), tip-drop values (for palm/lap mode), wrist height
+          distances (for counting), tip-drop values (for lap mode), wrist height
           (for beat detection), and palm orientation (for wave/flip detection). These are
           classified into actions — finger touch, beat, wave, or idle — and matched against
           the expected tāḷa cycle.
+        </p>
+        <p>
+          In air and lap mode, a small neural network trained on recordings of real hands
+          does this classification by default: it looks at the last 1.5 seconds of hand
+          movement, names the action (beat, wave, a finger count, or idle), and each 8-count
+          cycle is then checked in order. If you switch the trained model off in the practice
+          settings, the signals above are judged by fixed rules instead.
         </p>
         <p>
           For swaras, detected frequencies are mapped to the nearest Carnatic swara given
@@ -94,14 +101,10 @@
           <strong>Shruti</strong> — Sa can be set anywhere from C to B.
         </p>
 
-        <h2>Three Tala Modes</h2>
+        <h2>Two Tala Modes</h2>
         <p>
           <strong>Air mode</strong> — the hand moves freely in the air; finger-to-thumb
-          proximity is used for counting. This is the most reliable mode currently.
-        </p>
-        <p>
-          <strong>Palm mode</strong> — the hand counts on the other palm; tip-drop values
-          detect which finger lifts. Requires the system to track the correct hand.
+          proximity is used for counting.
         </p>
         <p>
           <strong>Lap mode</strong> — the hand counts on the lap; similar tip-drop detection

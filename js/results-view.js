@@ -127,6 +127,11 @@ export function buildResults(session, { title = null, showGrade = true, onSeek =
 
   // tala detail: one row of 8 boxes per cycle
   root.appendChild(h('h3', 'results-section-title', 'Tala detail'));
+  if (session.talaMethod) {   // which detector scored the tala (absent on older sessions)
+    root.appendChild(h('p', 'results-note', session.talaMethod === 'model'
+      ? 'Checked with the trained model: each cycle is judged as a whole, in order.'
+      : 'Checked with fixed rules (deterministic maths): each beat is judged on its own.'));
+  }
   const rows = h('div', 'tala-detail');
   const cycles = Math.ceil((session.totalBeats || sum.talas.length) / 8);
   const byBeat = new Map(sum.talas.map(e => [e.beat, e]));
